@@ -63,6 +63,11 @@ class GhosttyView(context: Context) : View(context) {
 
     private var cellHeight = 1f
     private var baseline = 1f
+    fun setFileAction(label: String?, callback: ((String, String) -> Unit)?) {
+        selection.fileLabel = label
+        selection.onFile = callback
+    }
+
     private val selection: TerminalSelection = TerminalSelection(this,
         canPaste = { session?.isReady == true },
         paste = { text -> (session?.paste(text) == true).also(::accept) },

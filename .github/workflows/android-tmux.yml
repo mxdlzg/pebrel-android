@@ -149,7 +149,7 @@ jobs:
           path: mobile/android/app/build/generated/nativeRelayAssets/native-relay
       - name: Test terminal input and build Android preview
         run: |
-          gradle --no-daemon -p mobile/android :app:testDebugUnitTest --tests '*DesktopTerminalInputTest' :app:assemblePreview
+          gradle --no-daemon -p mobile/android :app:testDebugUnitTest --tests '*DesktopTerminalInputTest' --tests '*TerminalPathsTest' --tests '*TerminalSnapshotViewTest' :app:assemblePreview
           cd mobile/android/app/build/outputs/apk/preview
           cp ./*.apk Pebrel-tmux-preview.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify Pebrel-tmux-preview.apk

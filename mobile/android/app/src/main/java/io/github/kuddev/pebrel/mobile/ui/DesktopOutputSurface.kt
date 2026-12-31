@@ -56,6 +56,7 @@ internal fun DesktopOutputSurface(
     scrollTarget: TerminalInputTarget? = inputTarget,
     onHistoryPage: ((Long?) -> Unit)? = null,
     zoomScale: Float = 1f,
+    onFile: ((String, String) -> Unit)? = null,
     onZoomScale: (Float) -> Unit = {},
 ) {
     val overlayInset = with(LocalDensity.current) { LocalBottomClearance.current.roundToPx() }
@@ -68,6 +69,7 @@ internal fun DesktopOutputSurface(
         key(identity) {
             AndroidView(modifier = Modifier.fillMaxSize(), factory = { context -> TerminalSnapshotView(context) },
                 onRelease = { view ->
+                    view.setFileAction(null, null)
                     view.inputTarget = null
                     view.pasteTarget = null
                     view.scrollTarget = null
@@ -85,6 +87,7 @@ internal fun DesktopOutputSurface(
                 view.bottomOverlayInset = overlayInset
                 view.wrapLines = wrapLines
                 view.onZoomChanged = zoomFeedback::update
+                view.setFileAction(view.context.getString(io.github.kuddev.pebrel.mobile.R.string.paths_view), onFile)
                 view.frame = frame
                 view.contentDescription = frame?.text().orEmpty()
                 view.importantForAccessibility = if (legacyText) View.IMPORTANT_FOR_ACCESSIBILITY_NO

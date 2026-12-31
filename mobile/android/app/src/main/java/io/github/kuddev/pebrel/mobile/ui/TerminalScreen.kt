@@ -45,6 +45,8 @@ fun LocalTerminalScreen(session: LocalSession, repository: SessionRepository, on
                         onConversation: ((String) -> Unit)? = null) {
     val prefs by repository.display.state.collectAsStateWithLifecycle()
     var direct by rememberSaveable(session.id, prefs.directInput) { mutableStateOf(prefs.directInput) }
+    val files = terminalFiles(repository, session.id, local = session)
+    val filesLabel = stringResource(R.string.paths_button)
     val attachments = rememberTerminalAttachmentAction(session, repository) { direct = false }
     var closing by remember { mutableStateOf(false) }
     var retryCredentials by remember(session.id) { mutableStateOf(false) }
@@ -71,7 +73,8 @@ fun LocalTerminalScreen(session: LocalSession, repository: SessionRepository, on
         Box(Modifier.weight(1f).fillMaxWidth().testTag("terminal-viewport")) {
             key(session.id) {
                 // 退出动画仍保留旧视图，但它已失去输入所有权；延迟单击不得在文件页弹回键盘。
-                TerminalSurface(session, repository, Modifier.fillMaxSize(), direct && active, prefs.fontSize, keyboardRequest)
+                TerminalSurface(session, repository, Modifier.fillMaxSize(), direct && active, prefs.fontSize, keyboardRequest,
+                    onFile = if (session.files != null && active) files::show else null)
             }
             if (session.host != null && !session.hasConnected && session.status in setOf("connecting", "failed")) {
                 SshConnectionStatus(session, onClose, retry, onEdit,
@@ -82,12 +85,14 @@ fun LocalTerminalScreen(session: LocalSession, repository: SessionRepository, on
             direct = it
             if (it) keyboardRequest++
         }, { label ->
+            if (label == filesLabel) return@CommandComposer files.show()
             val key = TerminalShortcut.parse(label)
             if (key == null || !session.terminal.key(key.code, key.modifiers, text = key.text, unshifted = key.unshifted))
                 repository.error.value = "input_rejected"
         }, onKeyboard = { keyboardRequest++ }, focused = focused, onToggleFocus = { focused = !focused },
             onAttach = attachments.pick, attachmentBusy = attachments.busy,
-            extraShortcuts = if (session.attachment != null || session.host?.sessionMode in setOf(SshSessionMode.TMUX, SshSessionMode.HERDR)) listOf("Ctrl+B") else emptyList()) { command ->
+            extraShortcuts = listOfNotNull(filesLabel.takeIf { session.files != null }) +
+                if (session.attachment != null || session.host?.sessionMode in setOf(SshSessionMode.TMUX, SshSessionMode.HERDR)) listOf("Ctrl+B") else emptyList()) { command ->
             val bytes = (command + "\r").toByteArray()
             session.terminal.tryWrite(bytes, 0, bytes.size)
         }
@@ -126,6 +131,8 @@ fun DesktopTerminalScreen(desktop: DesktopWorkspace, pane: DesktopPane, reposito
     val enabled = desktop.allowInput && desktop.status == "ready"
     LaunchedEffect(enabled) { if (enabled) showPermission = false }
     val input = remember(identity, enabled, desktop.connectionGeneration) { repository.desktopInput(desktop.id, pane) }
+    val files = terminalFiles(repository, identity, desktop, pane)
+    val filesLabel = stringResource(R.string.paths_button)
     var tmuxOpen by remember(input) { mutableStateOf(false) }
     var prefix by rememberSaveable(identity) { mutableStateOf('b') }
     DisposableEffect(input) { onDispose { input.close() } }
@@ -163,6 +170,7 @@ fun DesktopTerminalScreen(desktop: DesktopWorkspace, pane: DesktopPane, reposito
             loading = output.loading, connected = desktop.status == "ready", wrapLines = wrapLines,
             zoomScale = prefs.desktopZoom, onZoomScale = { scale -> repository.display.update { it.copy(desktopZoom = scale) } },
             pasteTarget = input.takeIf { enabled }, scrollTarget = input.takeIf { enabled },
+            onFile = files::show,
             onHistoryPage = { start -> repository.requestDesktopHistory(desktop.id, pane, start) })
         if (output.loading && output.text.isBlank()) LinearProgressIndicator(Modifier.fillMaxWidth())
         if (tmuxOpen && enabled) {
@@ -174,10 +182,11 @@ fun DesktopTerminalScreen(desktop: DesktopWorkspace, pane: DesktopPane, reposito
             direct = it
             if (it) keyboardRequest++
         }, { label ->
-            if (label == "tmux") tmuxOpen = !tmuxOpen
+            if (label == filesLabel) files.show()
+            else if (label == "tmux") tmuxOpen = !tmuxOpen
             else if (TerminalShortcut.parse(label)?.send(input) != true) repository.error.value = "input_rejected"
         }, onKeyboard = { keyboardRequest++ }, focused = focused, onToggleFocus = { focused = !focused },
-            extraShortcuts = listOf("tmux"), send = input::submit)
+            extraShortcuts = listOf("tmux", filesLabel), send = input::submit)
     }
     }
     if (showPermission) AlertDialog(onDismissRequest = { showPermission = false },

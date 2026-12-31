@@ -1,0 +1,13 @@
+<resources>
+    <string name="paths_view">View file</string>
+    <string name="paths_title">Terminal files</string>
+    <string name="paths_button">Files</string>
+    <string name="paths_pc">This computer</string>
+    <string name="paths_connect">Choose SSH session</string>
+    <string name="paths_hint">Connect to this host over SSH in Pebrel on your phone first. Choose the matching session for SFTP.</string>
+    <string name="paths_path">File path</string>
+    <string name="paths_dir">Absolute working directory on SSH host</string>
+    <string name="paths_notice">Opening a local file creates or focuses a reader tab on the computer.</string>
+    <string name="paths_absolute">Enter an absolute path or check the working directory and file source.</string>
+    <string name="paths_recent">Recently seen in this terminal</string>
+</resources>

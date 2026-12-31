@@ -202,6 +202,9 @@ internal class TerminalSelection(
         canvas.restoreToCount(checkpoint)
     }
 
+    var fileLabel: String? = null
+    var onFile: ((String, String) -> Unit)? = null
+
     private fun selectedText(): String {
         val selected = frame ?: return ""
         val low = minOf(anchor, extent)
@@ -290,6 +293,22 @@ internal class TerminalSelection(
         val context = view.context
         val clipboard = context.getSystemService(ClipboardManager::class.java)
         when (id) {
+            FILE_ACTION -> {
+                val source = frame ?: return false
+                val start = minOf(anchor.row, extent.row)
+                var first = start
+                var last = maxOf(anchor.row, extent.row)
+                while (first > 0 && source.wrapped?.getOrNull(first - 1) == true) first--
+                while (last < source.rows.lastIndex && source.wrapped?.getOrNull(last) == true) last++
+                val contextText = buildString {
+                    for (row in first..last) {
+                        append(source.rows[row]?.text?.trimEnd().orEmpty())
+                        if (source.wrapped?.getOrNull(row) != true) append('\n')
+                    }
+                }
+                onFile?.invoke(selectedText(), contextText)
+                clear()
+            }
             android.R.id.copy -> {
                 val content = selectedText()
                 if (content.isEmpty()) return true
@@ -323,8 +342,9 @@ internal class TerminalSelection(
     private val actions = object : ActionMode.Callback2() {
         override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
             menu.add(0, android.R.id.copy, 0, android.R.string.copy)
-            menu.add(0, android.R.id.paste, 1, android.R.string.paste)
-            menu.add(0, android.R.id.selectAll, 2, android.R.string.selectAll)
+            if (onFile != null) fileLabel?.let { menu.add(0, FILE_ACTION, 1, it) }
+            menu.add(0, android.R.id.paste, 2, android.R.string.paste)
+            menu.add(0, android.R.id.selectAll, 3, android.R.string.selectAll)
             return true
         }
         override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
@@ -343,3 +363,5 @@ internal class TerminalSelection(
         }
     }
 }
+
+private const val FILE_ACTION = 0x5046

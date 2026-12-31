@@ -110,6 +110,11 @@ class TerminalSnapshotView(context: Context) : View(context) {
             field = value
             scrollRemainder = 0f
         }
+    fun setFileAction(label: String?, callback: ((String, String) -> Unit)?) {
+        selection.fileLabel = label
+        selection.onFile = callback
+    }
+
     private val selection: TerminalSelection = TerminalSelection(this,
         canPaste = { (pasteTarget ?: inputTarget) != null },
         paste = { (pasteTarget ?: inputTarget)?.paste(it) == true },

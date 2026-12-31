@@ -19,7 +19,8 @@ import io.github.kuddev.pebrel.mobile.session.TerminalPreferences
 import io.github.kuddev.pebrel.terminal.GhosttyView
 
 @Composable
-fun TerminalSurface(session: LocalSession, repository: SessionRepository, modifier: Modifier, direct: Boolean, fontSize: Int, keyboardRequest: Int = 0) {
+fun TerminalSurface(session: LocalSession, repository: SessionRepository, modifier: Modifier, direct: Boolean, fontSize: Int, keyboardRequest: Int = 0,
+                    onFile: ((String, String) -> Unit)? = null) {
     val stored by repository.display.state.collectAsStateWithLifecycle()
     TerminalSurface(
         session = session,
@@ -27,6 +28,7 @@ fun TerminalSurface(session: LocalSession, repository: SessionRepository, modifi
         modifier = modifier,
         preferences = stored.copy(fontSize = fontSize, directInput = direct),
         keyboardRequest = keyboardRequest,
+        onFile = onFile,
         onPreferencesChanged = { value ->
             repository.display.update { current -> current.copy(fontSize = value.fontSize) }
         },
@@ -41,6 +43,7 @@ fun TerminalSurface(
     preferences: TerminalPreferences,
     onPreferencesChanged: (TerminalPreferences) -> Unit = {},
     keyboardRequest: Int = 0,
+    onFile: ((String, String) -> Unit)? = null,
 ) {
     val overlayInset = with(LocalDensity.current) { LocalBottomClearance.current.roundToPx() }
     val renderToken = remember(session.id) { Any() }
@@ -49,7 +52,8 @@ fun TerminalSurface(
     DisposableEffect(session.id, renderToken) { onDispose { repository.detachRenderer(session.id, renderToken) } }
     Box(modifier.clipToBounds()) {
     AndroidView(modifier = Modifier.fillMaxSize(), factory = { context -> GhosttyView(context) },
-        onRelease = { it.onZoomChanged = null }, update = { view ->
+        onRelease = { it.onZoomChanged = null; it.setFileAction(null, null) }, update = { view ->
+        view.setFileAction(view.context.getString(io.github.kuddev.pebrel.mobile.R.string.paths_view), onFile)
         val app = view.context.applicationContext as PebrelApplication
         view.onZoomChanged = zoomFeedback::update
         view.setTerminalPreferences(
