@@ -1,0 +1,162 @@
+name: Android tmux preview
+on:
+  push:
+    branches: [mxdlzg/android-tmux]
+  workflow_dispatch:
+
+concurrency:
+  group: android-tmux-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: "1"
+  RUST_TOOLCHAIN: "1.97.1"
+  CARGO_TERM_COLOR: always
+  SOURCE_COMMIT: ${{ github.sha }}
+
+jobs:
+  relay:
+    name: Embedded relay (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+            target: x86_64-unknown-linux-musl
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+            target: aarch64-unknown-linux-musl
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      CARGO_BUILD_TARGET: ${{ matrix.target }}
+      CC: musl-gcc
+      RUSTFLAGS: -C linker=musl-gcc
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_COMMIT }}
+      - name: Verify the selected source commit
+        run: |
+          [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install native static-link tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: ${{ matrix.target }}
+      - uses: ./.github/actions/rust-cache
+        id: rust-cache
+        with:
+          key: android-relay
+          target: target/${{ matrix.target }}/release
+      - name: Build and package same-source relay
+        env:
+          RELAY_ARCH: ${{ matrix.arch }}
+          RELAY_TARGET: ${{ matrix.target }}
+        run: |
+          cargo build --locked --release -p pebrel-mobile-link --features relay --bin pebrel-relay
+          python3 mobile/tools/package_native_relay.py \
+            --binary "target/$RELAY_TARGET/release/pebrel-relay" \
+            --output relay-assets --arch "$RELAY_ARCH" --commit "$SOURCE_COMMIT"
+      - name: Save compiled relay
+        if: ${{ steps.rust-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: target/${{ matrix.target }}/release
+          key: ${{ steps.rust-cache.outputs.cache-key }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-relay-${{ matrix.arch }}
+          path: relay-assets
+          if-no-files-found: error
+          retention-days: 7
+
+  apk:
+    name: Android universal Preview APK
+    needs: relay
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_COMMIT }}
+      - name: Verify the selected source commit
+        run: |
+          [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          test "$(git rev-parse HEAD)" = "$SOURCE_COMMIT"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 platforms;android-36 build-tools;35.0.0 ndk;27.2.12479018 cmake;3.22.1'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+          cache-read-only: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: aarch64-linux-android,x86_64-linux-android
+      - name: Select the pinned NDK
+        run: echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/rust-cache
+        id: rust-cache
+        with:
+          key: android-ssh
+          target: |
+            mobile/ssh/target/aarch64-linux-android/release
+            mobile/ssh/target/x86_64-linux-android/release
+          extra-key: ndk-27.2.12479018
+      - uses: actions/cache@v4
+        with:
+          path: 'mobile/android/ghostty/build/upstream'
+          key: android-vt-linux-${{ hashFiles('mobile/android/ghostty/UPSTREAM.json', 'mobile/tools/build_ghostty.py') }}
+      - name: Build both Android native ABIs
+        env:
+          # 恢复旧标签时也隔离父仓库；旧版构建脚本会继承此环境。
+          GIT_CEILING_DIRECTORIES: ${{ github.workspace }}/mobile/android
+        run: |
+          python3 mobile/tools/build_ghostty.py
+          python3 mobile/tools/build_russh.py
+      - name: Save compiled Android transport
+        if: ${{ steps.rust-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            mobile/ssh/target/aarch64-linux-android/release
+            mobile/ssh/target/x86_64-linux-android/release
+          key: ${{ steps.rust-cache.outputs.cache-key }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: android-relay-*
+          merge-multiple: true
+          path: mobile/android/app/build/generated/nativeRelayAssets/native-relay
+      - name: Test terminal input and build Android preview
+        run: |
+          gradle --no-daemon -p mobile/android :app:testDebugUnitTest --tests '*DesktopTerminalInputTest' :app:assemblePreview
+          cd mobile/android/app/build/outputs/apk/preview
+          cp app-preview.apk Pebrel-tmux-preview.apk
+          sha256sum Pebrel-tmux-preview.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pebrel-tmux-preview
+          path: |
+            mobile/android/app/build/outputs/apk/preview/Pebrel-tmux-preview.apk
+            mobile/android/app/build/outputs/apk/preview/SHA256SUMS
+          if-no-files-found: error
