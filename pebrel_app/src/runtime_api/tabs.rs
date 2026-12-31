@@ -44,7 +44,7 @@ pub struct FileInfo {
 pub enum Request {
     Focus { tab_id: String },
     Close { tab_id: String },
-    Open { path: PathBuf },
+    Open { path: PathBuf, ssh: Option<SshSource> },
     Read { tab_id: String, offset: usize, limit: usize, revision: Option<String> },
 }
 
@@ -60,6 +60,15 @@ struct TargetParams {
 struct OpenParams {
     window_id: u64,
     path: PathBuf,
+    ssh: Option<SshSource>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SshSource {
+    pub tab_id: String,
+    pub pane_id: u64,
+    pub destination: String,
 }
 
 #[derive(Deserialize)]
@@ -103,8 +112,19 @@ pub(super) fn parse(request: &ApiRequest) -> Result<RuntimeCommand, ApiError> {
         "tab.open" => {
             let params: OpenParams = parse_params(&request.params)?;
             let path = params.path.to_string_lossy();
+            let absolute = if let Some(source) = &params.ssh {
+                validate_target(params.window_id, &source.tab_id)?;
+                if source.pane_id == 0 || source.destination.is_empty()
+                    || source.destination.len() > 1024 || source.destination.chars().any(char::is_control)
+                {
+                    return Err(ApiError::invalid_params("invalid SSH pane identity"));
+                }
+                path.starts_with('/') && !path.starts_with("//") && !path.contains('\\')
+            } else {
+                params.path.is_absolute()
+            };
             if params.window_id == 0
-                || !params.path.is_absolute()
+                || !absolute
                 || path.len() > 4096
                 || path.chars().any(char::is_control)
             {
@@ -112,7 +132,7 @@ pub(super) fn parse(request: &ApiRequest) -> Result<RuntimeCommand, ApiError> {
                     "window_id and an absolute file path are required",
                 ));
             }
-            (params.window_id, Request::Open { path: params.path })
+            (params.window_id, Request::Open { path: params.path, ssh: params.ssh })
         },
         "tab.read" => {
             let params: ReadParams = parse_params(&request.params)?;

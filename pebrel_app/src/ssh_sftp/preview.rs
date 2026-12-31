@@ -63,11 +63,12 @@ pub(crate) async fn load(
     let (send, receive) = tokio::sync::oneshot::channel();
     crate::ssh_session::runtime()?.spawn(async move {
         let read = async {
-            let session = Arc::new(
-                crate::ssh_session::open_sftp(&location.destination)
-                    .await
-                    .map_err(io::Error::other)?,
-            );
+            // Never re-resolve a saved profile for a pane-bound mobile preview.
+            let channel = match &location.pane {
+                Some(pane) => pane.0.open_sftp().await,
+                None => crate::ssh_session::open_sftp(&location.destination).await,
+            };
+            let session = Arc::new(channel.map_err(io::Error::other)?);
             read_from_session(&location, session, &operation, kind, progress).await
         };
         let timeout = match kind {
@@ -79,6 +80,13 @@ pub(crate) async fn load(
                 Err(io::Error::new(io::ErrorKind::TimedOut, "Remote file read timed out"))
             }),
             _ = operation.cancelled() => Err(cancelled()),
+            _ = async {
+                if let Some(pane) = &location.pane {
+                    pane.0.closed().await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => Err(cancelled()),
         };
         let _ = send.send(result);
     });

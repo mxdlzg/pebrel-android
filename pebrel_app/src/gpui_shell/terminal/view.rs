@@ -1378,6 +1378,14 @@ impl TerminalView {
         matches!(self.ssh_stage, Some(crate::ssh_session::SshStage::Ready)).then_some(destination)
     }
 
+    pub(crate) fn preview_connection(&self, destination: &str) -> Option<crate::ssh_session::PaneConnection> {
+        if self.ready_ssh_destination()? != destination {
+            return None;
+        }
+        let pane = self.session.as_ref()?.remote_connection.try_lock().ok()?.clone()?;
+        pane.allows_auxiliary_channels().then_some(pane)
+    }
+
     fn term_mode(&self) -> TermMode {
         self.session.as_ref().map(|s| *s.term.lock().mode()).unwrap_or_default()
     }

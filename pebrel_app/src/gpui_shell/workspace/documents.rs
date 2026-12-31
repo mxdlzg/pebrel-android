@@ -231,7 +231,16 @@ impl NebulaWorkspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let location = crate::ssh_sftp::document::RemoteLocation { destination, path };
+        let location = crate::ssh_sftp::document::RemoteLocation { destination, path, pane: None };
+        self.open_remote_location(location, window, cx);
+    }
+
+    pub(super) fn open_remote_location(
+        &mut self,
+        location: crate::ssh_sftp::document::RemoteLocation,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if crate::display::image_viewer::viewable_file(std::path::Path::new(&location.path)) {
             if let Some(index) = self.tabs.iter().position(|tab| matches!(tab, WorkspaceTab::Image { view } if view.read(cx).is_remote_location(&location))) {
                 if let WorkspaceTab::Image { view } = &self.tabs[index] {

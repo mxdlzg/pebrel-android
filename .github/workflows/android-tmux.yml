@@ -2,6 +2,10 @@ name: Android tmux preview
 on:
   push:
     branches: [mxdlzg/android-tmux]
+    paths:
+      - 'mobile/**'
+      - '.github/workflows/android-tmux.yml'
+      - 'Cargo.lock'
   workflow_dispatch:
 
 concurrency:

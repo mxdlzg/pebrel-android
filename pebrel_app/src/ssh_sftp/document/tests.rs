@@ -13,7 +13,7 @@ fn run(future: impl std::future::Future<Output = ()>) {
 
 async fn open(session: Arc<SftpSession>) -> RemoteDocument {
     RemoteDocument::load_from_session(
-        RemoteLocation { destination: "test-host".into(), path: "/config".into() },
+        RemoteLocation { pane: None, destination: "test-host".into(), path: "/config".into() },
         session,
         &DocumentOperation::default(),
     )
@@ -143,7 +143,7 @@ fn retargeted_symlinks_cannot_redirect_an_existing_document_save() {
             store.files.insert("/other".into(), peer::Node::new(b"original"));
             store.aliases.insert("/link".into(), "/config".into());
         }
-        let location = RemoteLocation { destination: "test-host".into(), path: "/link".into() };
+        let location = RemoteLocation { pane: None, destination: "test-host".into(), path: "/link".into() };
         let document =
             RemoteDocument::load_from_session(location, session, &DocumentOperation::default())
                 .await
@@ -157,4 +157,20 @@ fn retargeted_symlinks_cannot_redirect_an_existing_document_save() {
         assert_eq!(store.files["/config"].data, b"original");
         assert_eq!(store.files["/other"].data, b"original");
     });
+}
+
+#[test]
+fn mobile_ssh_preview_is_bound_to_a_single_pane_lifetime() {
+    let (scope, pane) = crate::ssh_session::PaneConnection::detached_for_test();
+    let (_other_scope, other) = crate::ssh_session::PaneConnection::detached_for_test();
+    let location = RemoteLocation {
+        destination: "dev".into(),
+        path: "/a".into(),
+        pane: Some(PreviewPane(pane.clone())),
+    };
+    assert_eq!(location, location.clone());
+    assert_ne!(location, RemoteLocation { pane: Some(PreviewPane(other)), ..location.clone() });
+    assert_ne!(location, RemoteLocation { pane: None, ..location.clone() });
+    drop(scope);
+    assert!(!pane.allows_auxiliary_channels());
 }

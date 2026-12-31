@@ -73,6 +73,29 @@ fn conversation_mutations_require_current_identity_and_read_cannot_smuggle_input
 }
 
 #[test]
+fn mobile_ssh_preview_requires_an_explicit_pane_and_posix_path() {
+    let id = tabs::TabId::default();
+    let open = |path: &str, pane: u64, tab: &str, destination: &str| {
+        RuntimeCommand::from_request(&ApiRequest::new(
+            "token".into(), "tab.open",
+            json!({"window_id": 2, "path": path, "ssh": {
+                "pane_id":pane, "tab_id":tab, "destination":destination
+            }}),
+        ))
+    };
+    assert!(matches!(
+        open("/work/论文.md", 3, &id.0, "dev").unwrap(),
+        RuntimeCommand::Tab { request: tabs::Request::Open { ssh: Some(_), .. }, .. }
+    ));
+    for path in ["../a.txt", "C:/local.txt", "//host/item.md", "/a\nb"] {
+        assert!(open(path, 3, &id.0, "dev").is_err());
+    }
+    assert!(open("/a", 0, &id.0, "dev").is_err());
+    assert!(open("/a", 1, "", "dev").is_err());
+    assert!(open("/a", 1, &id.0, "").is_err());
+}
+
+#[test]
 fn shared_tab_requests_require_identity_and_bounded_revisioned_reads() {
     let id = tabs::TabId::default();
     assert_ne!(id, tabs::TabId::default());

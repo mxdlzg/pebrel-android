@@ -1,0 +1,50 @@
+name: Windows SSH preview
+on:
+  push:
+    branches: [mxdlzg/android-tmux]
+    paths:
+      - 'pebrel_app/**'
+      - 'Cargo.lock'
+      - '.github/workflows/windows-ssh-preview.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: windows-ssh-preview-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  portable:
+    runs-on: windows-2022
+    timeout-minutes: 110
+    env:
+      PYTHONUTF8: "1"
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      CARGO_BUILD_JOBS: "3"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.97.1"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - name: Prepare pinned console runtime
+        run: ./scripts/prepare-windows-runtime.ps1 -Destination assets/windows/conhost
+      - name: Build the Windows desktop, CLI and hooks
+        run: ./scripts/build-windows-product.ps1 -Configuration release -TargetDirectory target
+      - name: Verify file request boundaries and SFTP channel lifetime
+        run: cargo test --locked --release -p pebrel --bin pebrel -- mobile_ssh_preview accepted_sftp_can_reopen_on_the_original_pane_transport shared_tab_requests_require_identity
+      - name: Package portable desktop
+        run: |
+          ./scripts/package-release.ps1 -Version 2.7.2 -PackageBrand Pebrel -OutputDirectory dist -TargetDirectory target -Force
+          Get-FileHash dist/*.zip -Algorithm SHA256 | Format-List
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pebrel-SSH-Windows-x64
+          path: dist/*.zip
+          if-no-files-found: error

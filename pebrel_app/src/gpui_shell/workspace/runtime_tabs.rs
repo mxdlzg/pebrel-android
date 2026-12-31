@@ -76,7 +76,7 @@ impl NebulaWorkspace {
                 self.activate_tab(index, window, cx);
                 self.runtime_result(json!({"window_id": window_id, "tab_id": tab_id}), window, cx)
             },
-            Request::Open { path } => {
+            Request::Open { path, ssh } => {
                 // 此入口只打开应用内阅读器，未知扩展名绝不交给系统关联程序执行。
                 if !crate::gpui_shell::doc_tabs::openable_in_app(path) {
                     return Err(ApiError::new(
@@ -84,7 +84,24 @@ impl NebulaWorkspace {
                         "this file type has no in-app reader",
                     ));
                 }
-                self.open_document_path(path.clone(), window, cx);
+                if let Some(source) = ssh {
+                    use crate::ssh_sftp::document::{PreviewPane, RemoteLocation};
+                    let index = self.runtime_tab_index(&source.tab_id)?;
+                    let connection = match &self.tabs[index] {
+                        WorkspaceTab::Terminal { panes, .. } => panes.iter()
+                            .find(|pane| pane.id == source.pane_id)
+                            .and_then(|pane| pane.view.read(cx).preview_connection(&source.destination)),
+                        _ => None,
+                    }.ok_or_else(|| ApiError::new("ssh_not_ready", "SSH pane cannot open a file channel"))?;
+                    let location = RemoteLocation {
+                        destination: source.destination.clone(),
+                        path: path.to_string_lossy().into_owned(),
+                        pane: Some(PreviewPane(connection)),
+                    };
+                    self.open_remote_location(location, window, cx);
+                } else {
+                    self.open_document_path(path.clone(), window, cx);
+                }
                 let id = self.tab_meta[self.active].runtime_id.0.clone();
                 self.runtime_result(json!({"window_id": window_id, "tab_id": id}), window, cx)
             },

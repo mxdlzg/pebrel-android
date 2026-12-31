@@ -8,6 +8,24 @@ use tokio::io::AsyncReadExt as _;
 pub(crate) struct RemoteLocation {
     pub destination: String,
     pub path: String,
+    pub pane: Option<PreviewPane>,
+}
+
+#[derive(Clone)]
+pub(crate) struct PreviewPane(pub crate::ssh_session::PaneConnection);
+
+impl PartialEq for PreviewPane {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.same_scope(&other.0)
+    }
+}
+
+impl Eq for PreviewPane {}
+
+impl std::fmt::Debug for PreviewPane {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("PreviewPane").field(&self.0.generation()).finish()
+    }
 }
 
 impl RemoteLocation {
