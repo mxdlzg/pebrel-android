@@ -63,6 +63,7 @@ fun LocalTerminalScreen(session: LocalSession, repository: SessionRepository, on
     if (!focused) TerminalHeader(session.title,
         if (session.source == "Local") stringResource(R.string.local_device) else session.source,
         session.status, onBack, onSessions, { closing = true }, onFiles = onFiles,
+        onTerminalFiles = if (session.files != null) ({ files.show() }) else null,
         onConversation = agent?.let { kind -> onConversation?.let { open -> { open(kind) } } },
         detail = session.foreground?.label?.ifEmpty { null },
         onRemoteSessions = if (onAttachRemote != null && session.host != null && session.status == "ready") ({ remoteSessions = true }) else null)
@@ -145,6 +146,7 @@ fun DesktopTerminalScreen(desktop: DesktopWorkspace, pane: DesktopPane, reposito
     DesktopTerminalTheme(if (output.target == identity) output.frame else null) {
     Column(Modifier.fillMaxSize()) {
     if (!focused) TerminalHeader(pane.displayTitle, desktop.host.name, desktop.status, onBack, onSessions,
+        onTerminalFiles = { files.show() },
         onGit = onGit.takeIf { pane.sshDestination == null }, gitEnabled = desktop.status == "ready",
         onDetails = { showDetails = true }, onConversation = onConversation.takeIf { pane.agent != null },
         wrapLines = wrapLines, onToggleWrap = { repository.display.update { it.copy(desktopWrapLines = !it.desktopWrapLines) } })
@@ -232,7 +234,8 @@ internal fun TerminalHeader(title: String, endpoint: String, status: String, onB
                            onDetails: (() -> Unit)? = null, onConversation: (() -> Unit)? = null, conversationActive: Boolean = false,
                            onFiles: (() -> Unit)? = null, wrapLines: Boolean = false, onToggleWrap: (() -> Unit)? = null,
                            onRemoteSessions: (() -> Unit)? = null, standalone: Boolean = true,
-                           onImmersive: (() -> Unit)? = null, detail: String? = null) {
+                           onImmersive: (() -> Unit)? = null, detail: String? = null,
+                           onTerminalFiles: (() -> Unit)? = null) {
     var menu by remember { mutableStateOf(false) }
     val connection = "$endpoint · ${statusLabel(status)}"
     // Standalone it is its own bar; inside a larger glass bar it adds no second surface.
@@ -262,6 +265,14 @@ internal fun TerminalHeader(title: String, endpoint: String, status: String, onB
             Glyph(R.drawable.ic_down, Modifier.size(12.dp))
         }
         Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (onTerminalFiles != null && onFiles == null) {
+                TextButton(onClick = onTerminalFiles, modifier = Modifier.testTag("terminal-files"),
+                    contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    Glyph(R.drawable.ic_git_folder, Modifier.size(16.dp), MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(4.dp))
+                    Text(stringResource(R.string.paths_button), maxLines = 1)
+                }
+            }
             if (onGit != null) TerminalHeaderAction(R.drawable.ic_github, stringResource(R.string.git_title), onGit, enabled = gitEnabled)
             if (onConversation != null) TerminalHeaderAction(if (conversationActive) R.drawable.ic_terminal else R.drawable.ic_chat,
                 stringResource(if (conversationActive) R.string.chat_terminal else R.string.chat_title), onConversation)
@@ -270,6 +281,8 @@ internal fun TerminalHeader(title: String, endpoint: String, status: String, onB
             if (onClose != null || onDetails != null || onToggleWrap != null || onRemoteSessions != null) Box {
                 TerminalHeaderAction(R.drawable.ic_more, stringResource(R.string.more_actions), { menu = true })
                 DropdownMenu(menu, { menu = false }) {
+                    if (onTerminalFiles != null) DropdownMenuItem(text = { Text(stringResource(R.string.paths_title)) },
+                        onClick = { menu = false; onTerminalFiles() })
                     if (onRemoteSessions != null) DropdownMenuItem(text = { Text(stringResource(R.string.remote_sessions)) },
                         onClick = { menu = false; onRemoteSessions() })
                     if (onToggleWrap != null) DropdownMenuItem(

@@ -183,6 +183,7 @@ internal fun tabFailureCode(error: Exception): String = when (error) {
 
 @Composable
 internal fun tabFailureText(code: String): String = stringResource(when (code) {
+    "remote_pending" -> R.string.paths_pending
     "tabs_unsupported", "method_not_found" -> R.string.tabs_unsupported
     "input_not_authorized" -> R.string.composer_pc_read_only
     "desktop_session_changed", "target_not_found" -> R.string.desktop_session_changed

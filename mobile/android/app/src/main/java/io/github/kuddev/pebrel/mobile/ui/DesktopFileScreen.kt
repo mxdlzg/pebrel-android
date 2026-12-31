@@ -57,7 +57,14 @@ fun DesktopFileScreen(desktop: DesktopWorkspace, tab: DesktopTab, repository: Se
     val file = checkNotNull(tab.file)
     val markdown = file.path.substringAfterLast('.').lowercase() in setOf("md", "markdown")
     LaunchedEffect(tab.key, desktop.connectionGeneration, desktop.status, file.ready, refresh) {
-        if (desktop.status != "ready" || !file.ready) return@LaunchedEffect
+        if (desktop.status != "ready") return@LaunchedEffect
+        if (!file.ready) {
+            if (file.remote) {
+                delay(20_000)
+                failure = "remote_pending"
+            }
+            return@LaunchedEffect
+        }
         busy = true; failure = null; progress = 0f
         try {
             val loaded = client.read(tab) { count, total -> progress = if (total == 0) 1f else count.toFloat() / total }

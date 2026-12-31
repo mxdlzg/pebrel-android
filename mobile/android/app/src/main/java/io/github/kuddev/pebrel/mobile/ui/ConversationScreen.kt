@@ -41,6 +41,7 @@ fun ConversationScreen(desktop: DesktopWorkspace, pane: DesktopPane, identity: C
     val client = remember(desktop.id, desktop.connectionGeneration, desktop.runtimeProcess, pane.window, pane.id, identity) {
         repository.desktopConversation(desktop.id, pane, identity)
     }
+    val files = terminalFiles(repository, "${desktop.id}:${pane.window}:${pane.id}", desktop, pane)
     val host = ConversationHost(
         title = pane.displayTitle, agentName = pane.agent?.name?.ifBlank { identity.kind } ?: identity.kind,
         ready = desktop.status == "ready", allowInput = desktop.allowInput, signal = "${pane.state}:${pane.sequence}",
@@ -50,11 +51,11 @@ fun ConversationScreen(desktop: DesktopWorkspace, pane: DesktopPane, identity: C
             !desktop.allowInput -> R.string.composer_pc_read_only_short
             else -> null
         },
-        openFile = { path -> onFile(repository.desktopTabs(desktop.id).openFile(pane.window, path)) },
+        openFile = { path -> onFile(repository.desktopTabs(desktop.id).openFile(pane.window, path, pane.takeIf { it.sshDestination != null })) },
     )
     ConversationView(client, host, repository, onTerminal) { onImmersive ->
         TerminalHeader(pane.displayTitle, "${desktop.host.name} · ${desktop.transport}", desktop.status,
-            onTerminal, onTabs, conversationActive = true, onConversation = onTerminal, standalone = false, onImmersive = onImmersive)
+            onTerminal, onTabs, onTerminalFiles = { files.show() }, conversationActive = true, onConversation = onTerminal, standalone = false, onImmersive = onImmersive)
     }
 }
 

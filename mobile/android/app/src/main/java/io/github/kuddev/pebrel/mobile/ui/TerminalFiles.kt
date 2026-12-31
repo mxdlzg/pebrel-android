@@ -34,6 +34,7 @@ internal class PathPicker {
     var initial by mutableStateOf("")
     var recent by mutableStateOf(emptyList<String>())
     var destination by mutableStateOf<String?>(null)
+    var sshPane by mutableStateOf<DesktopPane?>(null)
     var directory by mutableStateOf("")
 
     fun show(selected: String = "", context: String = "") {
@@ -51,7 +52,11 @@ internal fun terminalFiles(repository: SessionRepository, identity: String,
                            desktop: DesktopWorkspace? = null, pane: DesktopPane? = null,
                            local: LocalSession? = null): PathPicker {
     val state = remember(identity, desktop?.runtimeProcess, desktop?.connectionGeneration, local?.terminal) {
-        PathPicker().apply { destination = local?.id }
+        PathPicker().apply {
+            destination = local?.id
+            sshPane = pane?.takeIf { !it.sshDestination.isNullOrBlank() }
+            directory = sshPane?.cwd?.takeIf { it.startsWith('/') }.orEmpty()
+        }
     }
     val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(state, lifecycle) {
@@ -82,7 +87,12 @@ private fun FilePickerDialog(state: PathPicker, repository: SessionRepository, d
     val sessions by repository.sessions.collectAsStateWithLifecycle()
     val hosts = sessions.filter { it.files != null && it.status == "ready" && (local == null || it.id == local.id) }
     val remote = hosts.find { it.id == state.destination }
-    val pc = desktop != null && pane?.sshDestination == null && state.destination == null
+    val sources = desktop?.panes.orEmpty().filter { !it.sshDestination.isNullOrBlank() && !it.tabId.isNullOrBlank() }
+    val bound = state.sshPane
+    val ssh = sources.find { bound != null && it.id == bound.id && it.window == bound.window &&
+        it.tabId == bound.tabId && it.sshDestination == bound.sshDestination }
+    val pc = desktop != null && pane?.sshDestination == null && state.destination == null && bound == null
+    val viaDesktop = pc || ssh != null
     var path by remember { mutableStateOf(state.initial) }
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
@@ -119,6 +129,7 @@ private fun FilePickerDialog(state: PathPicker, repository: SessionRepository, d
                         Box {
                             OutlinedButton({ menu = true }, enabled = !busy) {
                                 Text(when {
+                                    ssh != null -> stringResource(R.string.paths_ssh) + " · " + ssh.sshDestination + " #" + ssh.id
                                     pc -> stringResource(R.string.paths_pc) + " · " + desktop?.host?.name.orEmpty()
                                     remote != null -> "SFTP · " + remote.host?.name + " · " + remote.host?.address
                                     else -> stringResource(R.string.paths_connect)
@@ -127,7 +138,19 @@ private fun FilePickerDialog(state: PathPicker, repository: SessionRepository, d
                             DropdownMenu(menu, { menu = false }) {
                                 if (desktop != null && pane?.sshDestination == null) {
                                     DropdownMenuItem(text = { Text(stringResource(R.string.paths_pc)) }, onClick = {
-                                        state.destination = null; state.directory = ""; failure = null; menu = false
+                                        state.destination = null; state.sshPane = null
+                                        state.directory = ""; failure = null; menu = false
+                                    })
+                                }
+                                sources.forEach { source ->
+                                    DropdownMenuItem(text = {
+                                        Text(stringResource(R.string.paths_ssh) + " · " + source.sshDestination +
+                                            " #" + source.id + " · " + source.displayTitle)
+                                    }, onClick = {
+                                        state.destination = null
+                                        state.sshPane = source
+                                        state.directory = source.cwd.takeIf { it.startsWith('/') }.orEmpty()
+                                        failure = null; menu = false
                                     })
                                 }
                                 hosts.forEach { host ->
@@ -136,14 +159,16 @@ private fun FilePickerDialog(state: PathPicker, repository: SessionRepository, d
                                             host.host?.address + ":" + host.host?.port + " · " + host.title)
                                     }, onClick = {
                                         if (state.destination != host.id) state.directory = ""
+                                        state.sshPane = null
                                         state.destination = host.id; failure = null; menu = false
                                     })
                                 }
-                                if (hosts.isEmpty()) DropdownMenuItem(text = { Text(stringResource(R.string.paths_hint)) },
+                                if (hosts.isEmpty() && sources.isEmpty()) DropdownMenuItem(text = { Text(stringResource(R.string.paths_hint)) },
                                     enabled = false, onClick = {})
                             }
                         }
-                        if (!pc && remote == null) Text(stringResource(R.string.paths_hint))
+                        if (!viaDesktop && remote == null) Text(stringResource(R.string.paths_hint))
+                        if (ssh != null) Text(stringResource(R.string.paths_ssh_note), style = MaterialTheme.typography.bodySmall)
                     }
                     item {
                         OutlinedTextField(path, { path = it; failure = null }, Modifier.fillMaxWidth(),
@@ -154,10 +179,15 @@ private fun FilePickerDialog(state: PathPicker, repository: SessionRepository, d
                                 label = { Text(stringResource(R.string.paths_dir)) })
                         }
                         if (absolute != null && absolute != path) Text(absolute, style = MaterialTheme.typography.bodySmall)
-                        if (pc) Text(stringResource(if (desktop?.allowInput == true) R.string.paths_notice
+                        if (viaDesktop) Text(stringResource(if (desktop?.allowInput == true) R.string.paths_notice
                             else R.string.composer_pc_read_only_short), style = MaterialTheme.typography.bodySmall)
                         if (path.isNotBlank() && absolute == null) Text(stringResource(R.string.paths_absolute))
-                        failure?.let { Text(if (pc) tabFailureText(it) else sftpFailureText(it),
+                        failure?.let { Text(when {
+                            bound != null && it in setOf("invalid_params", "method_not_found", "ssh_not_ready") ->
+                                stringResource(R.string.paths_ssh_error)
+                            viaDesktop -> tabFailureText(it)
+                            else -> sftpFailureText(it)
+                        },
                             color = MaterialTheme.colorScheme.error) }
                         if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                     }
@@ -186,17 +216,17 @@ private fun FilePickerDialog(state: PathPicker, repository: SessionRepository, d
                         busy = true
                         scope.launch {
                             try {
-                                if (pc && desktop != null && pane != null) {
-                                    file = repository.desktopTabs(desktop.id).openFile(pane.window, target)
+                                if (viaDesktop && desktop != null && pane != null) {
+                                    file = repository.desktopTabs(desktop.id).openFile(ssh?.window ?: pane.window, target, ssh)
                                 } else if (remote != null) {
                                     val result = checkNotNull(remote.files).stat(target)
                                     if (result.directory) failure = "SFTP_FILE_TYPE" else entry = result
                                 }
                             } catch (e: CancellationException) { throw e }
-                            catch (e: Exception) { failure = if (pc) tabFailureCode(e) else sftpFailureCode(e) }
+                            catch (e: Exception) { failure = if (viaDesktop) tabFailureCode(e) else sftpFailureCode(e) }
                             finally { busy = false }
                         }
-                    }, enabled = !busy && absolute != null && (if (pc) desktop?.allowInput == true &&
+                    }, enabled = !busy && absolute != null && (if (viaDesktop) desktop?.allowInput == true &&
                         desktop.status == "ready" else remote != null)) { Text(stringResource(R.string.paths_view)) }
                 }
             }

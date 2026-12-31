@@ -41,10 +41,18 @@ class DesktopTabs internal constructor(
         return parseDesktopTabs(result.getJSONObject("snapshot")).first { it.window == resultWindow && it.panes.any { p -> p.id == pane } }
     }
 
-    suspend fun openFile(window: Long, path: String): DesktopTab {
-        val result = mutate("tab.open", JSONObject().put("window_id", window).put("path", path))
+    suspend fun openFile(window: Long, path: String, ssh: DesktopPane? = null): DesktopTab {
+        val params = JSONObject().put("window_id", window).put("path", path)
+        if (ssh != null) {
+            require(ssh.window == window && !ssh.sshDestination.isNullOrBlank() && !ssh.tabId.isNullOrBlank())
+            params.put("ssh", JSONObject().put("tab_id", ssh.tabId).put("pane_id", ssh.id)
+                .put("destination", ssh.sshDestination))
+        }
+        val result = mutate("tab.open", params)
         val id = result.getJSONObject("action").getString("tab_id")
-        return parseDesktopTabs(result.getJSONObject("snapshot")).first { it.window == window && it.id == id }
+        val opened = parseDesktopTabs(result.getJSONObject("snapshot")).first { it.window == window && it.id == id }
+        if (ssh != null && opened.file?.remote != true) throw DesktopRpcFailure("unsupported_file")
+        return opened
     }
 
     suspend fun read(tab: DesktopTab, onProgress: (Int, Int) -> Unit = { _, _ -> }): DesktopFileContent = withContext(Dispatchers.IO) {

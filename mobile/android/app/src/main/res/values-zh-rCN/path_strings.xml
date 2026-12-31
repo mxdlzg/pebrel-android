@@ -4,10 +4,14 @@
     <string name="paths_button">文件</string>
     <string name="paths_pc">电脑本机</string>
     <string name="paths_connect">选择 SSH 会话</string>
-    <string name="paths_hint">请先在手机 Pebrel 中直连该 SSH 主机，再选择对应会话通过 SFTP 预览。</string>
+    <string name="paths_hint">请选择电脑内置 SSH 窗格，或在手机上直连对应的 SSH 主机。</string>
     <string name="paths_path">文件路径</string>
     <string name="paths_dir">远程工作目录（绝对路径）</string>
-    <string name="paths_notice">查看本机文件会在电脑上打开或切换到对应的阅读标签页。</string>
+    <string name="paths_notice">查看文件会在电脑上打开或切换阅读标签页。</string>
     <string name="paths_absolute">请填写绝对路径，或检查工作目录和文件来源。</string>
     <string name="paths_recent">当前终端最近出现的文件</string>
+    <string name="paths_ssh">电脑 SSH</string>
+    <string name="paths_ssh_note">复用电脑上已连接的 SSH 窗格。tmux 中的相对路径请核对工作目录。</string>
+    <string name="paths_ssh_error">请确认电脑已运行配套版本且内置 SSH 已连接，或改选手机 SFTP 会话。</string>
+    <string name="paths_pending">文件尚未就绪，请核对路径、访问权限和电脑端 SFTP 状态。</string>
 </resources>
