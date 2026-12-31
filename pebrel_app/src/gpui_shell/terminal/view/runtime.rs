@@ -76,6 +76,17 @@ fn progress_sidebar_activity(
 }
 
 impl TerminalView {
+    pub(crate) fn preview_connection(
+        &self,
+        destination: &str,
+    ) -> Option<crate::ssh_session::PaneConnection> {
+        if self.ready_ssh_destination()? != destination {
+            return None;
+        }
+        let pane = self.session.as_ref()?.remote_connection.try_lock().ok()?.clone()?;
+        pane.allows_auxiliary_channels().then_some(pane)
+    }
+
     pub(crate) fn is_remote_session(&self) -> bool {
         !self.suggest.suggest_env.is_this_machine()
     }
