@@ -23,7 +23,7 @@ internal object TerminalPaths {
                 if (paths.size > 40) paths.remove(paths.first())
             }
         }
-        return paths.reversed()
+        return paths.toList().asReversed()
     }
 
     private fun safe(path: String): Boolean {

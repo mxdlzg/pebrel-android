@@ -4,6 +4,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -61,7 +62,7 @@ internal fun terminalFiles(repository: SessionRepository, identity: String,
                 val output = repository.output.value.takeIf { desktop != null && it.target == identity }
                 val frame = local?.terminal?.frame ?: output?.frame
                 val text = if (frame == null) output?.text.orEmpty() else ""
-                if (frame !== last || text != legacy) {
+                if (!state.visible && (frame !== last || text != legacy)) {
                     last = frame
                     legacy = text
                     val paths = withContext(Dispatchers.Default) { TerminalPaths.scan(frame?.logicalText() ?: text) }
@@ -89,6 +90,7 @@ private fun FilePickerDialog(state: PathPicker, repository: SessionRepository, d
     var file by remember { mutableStateOf<DesktopTab?>(null) }
     var entry by remember { mutableStateOf<SftpEntry?>(null) }
     val scope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
     val base = if (pc) pane?.cwd.orEmpty() else state.directory
     val absolute = TerminalPaths.resolve(path.trim(), base, !pc)
     val clipboard = rememberReaderClipboard(stringResource(R.string.paths_title)) { failure = "clipboard_failed" }
@@ -112,7 +114,7 @@ private fun FilePickerDialog(state: PathPicker, repository: SessionRepository, d
                         modifier = Modifier.alignByBaseline())
                     TextButton(::close, Modifier.alignByBaseline()) { Text(stringResource(R.string.close)) }
                 }
-                LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyColumn(Modifier.weight(1f), state = listState, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     item {
                         Box {
                             OutlinedButton({ menu = true }, enabled = !busy) {
@@ -162,7 +164,11 @@ private fun FilePickerDialog(state: PathPicker, repository: SessionRepository, d
                     item { Text(stringResource(R.string.paths_recent), style = MaterialTheme.typography.titleMedium) }
                     items(state.recent, key = { it }) { candidate ->
                         Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer,
-                            onClick = { path = candidate; failure = null }, enabled = !busy) {
+                            onClick = {
+                                path = candidate
+                                failure = null
+                                scope.launch { listState.scrollToItem(0) }
+                            }, enabled = !busy) {
                             Column(Modifier.fillMaxWidth().padding(12.dp)) {
                                 Text(candidate.substringAfterLast('/').substringAfterLast('\\'),
                                     style = MaterialTheme.typography.titleSmall)
