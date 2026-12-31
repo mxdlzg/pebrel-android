@@ -126,6 +126,8 @@ fun DesktopTerminalScreen(desktop: DesktopWorkspace, pane: DesktopPane, reposito
     val enabled = desktop.allowInput && desktop.status == "ready"
     LaunchedEffect(enabled) { if (enabled) showPermission = false }
     val input = remember(identity, enabled, desktop.connectionGeneration) { repository.desktopInput(desktop.id, pane) }
+    var tmuxOpen by remember(input) { mutableStateOf(false) }
+    var prefix by rememberSaveable(identity) { mutableStateOf('b') }
     DisposableEffect(input) { onDispose { input.close() } }
     LaunchedEffect(identity, desktop.status, desktop.connectionGeneration) {
         if (desktop.status == "ready") lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -163,13 +165,19 @@ fun DesktopTerminalScreen(desktop: DesktopWorkspace, pane: DesktopPane, reposito
             pasteTarget = input.takeIf { enabled }, scrollTarget = input.takeIf { enabled },
             onHistoryPage = { start -> repository.requestDesktopHistory(desktop.id, pane, start) })
         if (output.loading && output.text.isBlank()) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (tmuxOpen && enabled) {
+            TmuxPanel(prefix, { prefix = it }, { tmuxOpen = false }) { action ->
+                if (!input.tmux(prefix, action)) repository.error.value = "input_rejected"
+            }
+        }
         CommandComposer(identity, repository, enabled, direct, {
             direct = it
             if (it) keyboardRequest++
         }, { label ->
-            if (TerminalShortcut.parse(label)?.send(input) != true) repository.error.value = "input_rejected"
+            if (label == "tmux") tmuxOpen = !tmuxOpen
+            else if (TerminalShortcut.parse(label)?.send(input) != true) repository.error.value = "input_rejected"
         }, onKeyboard = { keyboardRequest++ }, focused = focused, onToggleFocus = { focused = !focused },
-            send = input::submit)
+            extraShortcuts = listOf("tmux"), send = input::submit)
     }
     }
     if (showPermission) AlertDialog(onDismissRequest = { showPermission = false },

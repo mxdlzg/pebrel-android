@@ -45,7 +45,7 @@ android {
         }
         create("preview") {
             initWith(getByName("release"))
-            applicationIdSuffix = ".preview"
+            applicationIdSuffix = ".tmux.preview"
             signingConfig = signingConfigs.getByName("pebrelPreview")
             matchingFallbacks += "release"
             testProguardFiles("test-proguard-rules.pro")

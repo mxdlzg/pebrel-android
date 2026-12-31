@@ -151,7 +151,9 @@ jobs:
         run: |
           gradle --no-daemon -p mobile/android :app:testDebugUnitTest --tests '*DesktopTerminalInputTest' :app:assemblePreview
           cd mobile/android/app/build/outputs/apk/preview
-          cp app-preview.apk Pebrel-tmux-preview.apk
+          cp ./*.apk Pebrel-tmux-preview.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify Pebrel-tmux-preview.apk
+          test "$(apkanalyzer manifest application-id Pebrel-tmux-preview.apk)" = io.github.kuddev.pebrel.mobile.tmux.preview
           sha256sum Pebrel-tmux-preview.apk > SHA256SUMS
       - uses: actions/upload-artifact@v4
         with:

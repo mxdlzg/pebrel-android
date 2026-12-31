@@ -1,0 +1,25 @@
+<resources>
+    <string name="tmux_previous">Previous</string>
+    <string name="tmux_next">Next</string>
+    <string name="tmux_new">New</string>
+    <string name="tmux_last">Last used</string>
+    <string name="tmux_windows">Window list</string>
+    <string name="tmux_rename">Rename</string>
+    <string name="tmux_horizontal">Split L/R</string>
+    <string name="tmux_vertical">Split T/B</string>
+    <string name="tmux_zoom">Zoom</string>
+    <string name="tmux_cycle">Next pane</string>
+    <string name="tmux_numbers">Pane IDs</string>
+    <string name="tmux_copy">Copy mode</string>
+    <string name="tmux_left">← Left</string>
+    <string name="tmux_up">↑ Up</string>
+    <string name="tmux_down">↓ Down</string>
+    <string name="tmux_right">→ Right</string>
+    <string name="tmux_sessions">Sessions</string>
+    <string name="tmux_detach">Detach</string>
+    <string name="tmux_window">Windows</string>
+    <string name="tmux_pane">Panes</string>
+    <string name="tmux_navigate">Navigate</string>
+    <string name="tmux_confirm">Detach from this tmux session? Programs will keep running.</string>
+    <string name="tmux_prefix">Prefix</string>
+</resources>

@@ -1,0 +1,25 @@
+<resources>
+    <string name="tmux_previous">上一窗口</string>
+    <string name="tmux_next">下一窗口</string>
+    <string name="tmux_new">新建窗口</string>
+    <string name="tmux_last">最近窗口</string>
+    <string name="tmux_windows">窗口列表</string>
+    <string name="tmux_rename">重命名</string>
+    <string name="tmux_horizontal">左右分屏</string>
+    <string name="tmux_vertical">上下分屏</string>
+    <string name="tmux_zoom">放大还原</string>
+    <string name="tmux_cycle">下一窗格</string>
+    <string name="tmux_numbers">显示编号</string>
+    <string name="tmux_copy">复制模式</string>
+    <string name="tmux_left">← 左</string>
+    <string name="tmux_up">↑ 上</string>
+    <string name="tmux_down">↓ 下</string>
+    <string name="tmux_right">→ 右</string>
+    <string name="tmux_sessions">会话列表</string>
+    <string name="tmux_detach">脱离会话</string>
+    <string name="tmux_window">窗口</string>
+    <string name="tmux_pane">窗格</string>
+    <string name="tmux_navigate">切换</string>
+    <string name="tmux_confirm">脱离当前 tmux 会话？其中的程序会继续运行。</string>
+    <string name="tmux_prefix">前缀</string>
+</resources>

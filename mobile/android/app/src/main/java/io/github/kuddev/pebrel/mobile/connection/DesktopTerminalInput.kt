@@ -87,6 +87,14 @@ class DesktopTerminalInput(
         return result
     }
 
+    // Keep both keys together even when the user taps several actions quickly.
+    internal fun tmux(prefix: Char, action: TmuxAction): Boolean {
+        if (prefix !in 'a'..'z') return false
+        val suffix = if (action.key.length == 1) encodeText(action.key)?.singleOrNull() ?: return false
+            else keyCommand(action.key)
+        return enqueue(listOf(keyCommand(prefix.toString(), modifiers = 2), suffix)) != null
+    }
+
     override fun text(text: String): Boolean = enqueue(encodeText(text)) != null
     override val supportsScroll: Boolean get() = remoteScrollSupported && !closed && active()
     override fun scroll(lines: Int, column: Int, row: Int): Boolean {
@@ -168,4 +176,10 @@ class DesktopTerminalInput(
             .put("key", name).put("modifiers", JSONObject().put("shift", modifiers and 1 != 0)
                 .put("control", modifiers and 2 != 0).put("alt", modifiers and 4 != 0)))
     }
+}
+
+internal enum class TmuxAction(val key: String) {
+    PREVIOUS("p"), NEXT("n"), NEW("c"), LAST("l"), WINDOWS("w"), RENAME(","),
+    HORIZONTAL("%"), VERTICAL("\""), ZOOM("z"), CYCLE("o"), COPY("["), SESSIONS("s"),
+    LEFT("left"), UP("up"), DOWN("down"), RIGHT("right"), DETACH("d"), NUMBERS("q"),
 }

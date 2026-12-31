@@ -13,6 +13,38 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class DesktopTerminalInputTest {
+    @Test fun tmuxKeepsPrefixesAndActionsTogetherAndNeverSubmitsText() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        var allowed = true
+        val calls = mutableListOf<Pair<String, org.json.JSONObject>>()
+        val input = DesktopTerminalInput({ method, params -> calls += method to params },
+            { allowed }, {}, {})
+        try {
+            assertTrue(input.tmux('b', TmuxAction.HORIZONTAL))
+            assertTrue(input.tmux('a', TmuxAction.LEFT))
+            assertTrue(input.tmux('b', TmuxAction.VERTICAL))
+            assertFalse(input.tmux('!', TmuxAction.NEW))
+            runCurrent()
+            assertEquals(listOf("b", "%", "a", "left", "b", "\""),
+                calls.map { it.second.optString("key", it.second.optString("text")) })
+            for (i in listOf(0, 2, 4)) {
+                assertEquals("pane.send_key", calls[i].first)
+                assertTrue(calls[i].second.getJSONObject("modifiers").getBoolean("control"))
+            }
+            for (i in listOf(1, 5)) {
+                assertEquals("pane.prompt", calls[i].first)
+                assertFalse(calls[i].second.getBoolean("submit"))
+            }
+            assertEquals("pane.send_key", calls[3].first)
+            assertFalse(calls[3].second.getJSONObject("modifiers").getBoolean("control"))
+            assertTrue(input.tmux('b', TmuxAction.DETACH))
+            allowed = false
+            runCurrent()
+            assertFalse(input.tmux('b', TmuxAction.NEW))
+            assertEquals(6, calls.size)
+        } finally { input.close(); Dispatchers.resetMain() }
+    }
+
     @Test fun scrollUsesTheOrderedInputQueueAndRechecksPermission() = runTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         var allowed = true
