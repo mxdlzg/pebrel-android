@@ -31,17 +31,17 @@ AppVerName=Pebrel Update Acceptance {#AppVersion}
 #else
 AppId={{61022144-7D0A-4E54-94F2-C329A8F58656}
 AppName=Pebrel
-AppVerName=Pebrel {#AppVersion}
+AppVerName=Pebrel {#AppVersion} (mxdlzg SSH Preview)
 #endif
 AppVersion={#AppVersion}
-AppPublisher=Kuddev
-AppPublisherURL=https://github.com/Kuddev/pebrel
-AppSupportURL=https://github.com/Kuddev/pebrel/issues
-AppUpdatesURL=https://github.com/Kuddev/pebrel/releases
+AppPublisher=mxdlzg (Pebrel fork)
+AppPublisherURL=https://github.com/mxdlzg/pebrel-android
+AppSupportURL=https://github.com/mxdlzg/pebrel-android/issues
+AppUpdatesURL=https://github.com/mxdlzg/pebrel-android/releases
 VersionInfoVersion={#NumericVersion}
 VersionInfoTextVersion={#AppVersion}
-VersionInfoCompany=Kuddev
-VersionInfoDescription=Pebrel Installer
+VersionInfoCompany=mxdlzg
+VersionInfoDescription=Pebrel SSH Preview Installer (mxdlzg)
 VersionInfoProductName=Pebrel
 VersionInfoProductVersion={#NumericVersion}
 VersionInfoProductTextVersion={#AppVersion}

@@ -5,6 +5,8 @@ on:
     paths:
       - 'pebrel_app/**'
       - 'Cargo.lock'
+      - 'scripts/installer.iss'
+      - 'scripts/build-installer.ps1'
       - '.github/workflows/windows-ssh-preview.yml'
   workflow_dispatch:
 
@@ -15,6 +17,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   portable:
+    name: Windows installer and portable desktop
     runs-on: windows-2022
     timeout-minutes: 110
     env:
@@ -47,4 +50,40 @@ jobs:
         with:
           name: Pebrel-SSH-Windows-x64
           path: dist/*.zip
+          if-no-files-found: error
+      - name: Build the Windows installer
+        shell: pwsh
+        run: |
+          ./scripts/build-installer.ps1 -PackageBrand Pebrel -OutputDirectory dist -TargetDirectory target -Force
+          $installer = Get-Item dist/*-setup.exe
+          if (@($installer).Count -ne 1) { throw 'Expected one Windows installer' }
+          $file = Rename-Item -LiteralPath $installer.FullName -NewName ($installer.Name.Replace('-windows-', '-mxdlzg-windows-')) -PassThru
+          $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+          "$hash  $($file.Name)" | Set-Content dist/SHA256SUMS -Encoding ascii
+          Write-Host "Installer SHA256 $hash"
+      - name: Test installation and reuse of the existing folder on the disposable runner
+        shell: pwsh
+        run: |
+          $setup = (Get-Item dist/*-setup.exe).FullName
+          $dir = Join-Path $env:RUNNER_TEMP 'Pebrel smoke'
+          $options = '/VERYSILENT /SP- /SUPPRESSMSGBOXES /NORESTART /TASKS=""'
+          foreach ($argsForSetup in @(("$options /DIR=" + [char]34 + $dir + [char]34), $options)) {
+            $proc = Start-Process -FilePath $setup -ArgumentList $argsForSetup -WindowStyle Hidden -PassThru -Wait
+            if ($proc.ExitCode -ne 0) { throw "Setup failed with exit code $($proc.ExitCode)" }
+            $record = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{61022144-7D0A-4E54-94F2-C329A8F58656}_is1'
+            if ($record.InstallLocation.TrimEnd('\') -ne $dir) { throw 'Unexpected install directory' }
+            foreach ($pair in @{'pebrel.exe'='pebrel.exe';'pebrel.com'='pebrel-cli.exe';'runtime\pebrel-hook.exe'='pebrel-hook.exe'}.GetEnumerator()) {
+              $installed = Get-FileHash -LiteralPath (Join-Path $dir $pair.Key)
+              $built = Get-FileHash -LiteralPath (Join-Path 'target/release' $pair.Value)
+              if ($installed.Hash -ne $built.Hash) { throw "Mismatch for $($pair.Key)" }
+            }
+            & (Join-Path $dir 'pebrel.com') --version
+            if ($LASTEXITCODE -ne 0) { throw 'Installed CLI failed' }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Pebrel-SSH-Windows-x64-Setup
+          path: |
+            dist/*-setup.exe
+            dist/SHA256SUMS
           if-no-files-found: error
