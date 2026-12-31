@@ -73,6 +73,21 @@ fn conversation_mutations_require_current_identity_and_read_cannot_smuggle_input
 }
 
 #[test]
+fn mobile_pdf_requires_a_local_file_and_revision() {
+    let id = tabs::TabId::default();
+    let open = |path: &str, offset: usize| RuntimeCommand::from_request(&ApiRequest::new(
+        "token".into(), "tab.open",
+        json!({"window_id":2, "path":path, "pdf":{"tab_id":id.0, "offset":offset}}),
+    ));
+    let path = if cfg!(windows) { "D:/work/figure.pdf" } else { "/work/figure.pdf" };
+    assert!(open(path, 0).is_ok());
+    assert!(open(path, 1).is_err());
+    assert!(open("relative.pdf", 0).is_err());
+    assert!(open("//server/share/test.pdf", 0).is_err());
+    assert!(open(&path.replace(".pdf", ".txt"), 0).is_err());
+}
+
+#[test]
 fn mobile_ssh_preview_requires_an_explicit_pane_and_posix_path() {
     let id = tabs::TabId::default();
     let open = |path: &str, pane: u64, tab: &str, destination: &str| {

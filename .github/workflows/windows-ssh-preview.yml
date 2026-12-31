@@ -38,7 +38,7 @@ jobs:
       - name: Build the Windows desktop, CLI and hooks
         run: ./scripts/build-windows-product.ps1 -Configuration release -TargetDirectory target
       - name: Verify file request boundaries and SFTP channel lifetime
-        run: cargo test --locked --release -p pebrel --bin pebrel -- mobile_ssh_preview accepted_sftp_can_reopen_on_the_original_pane_transport shared_tab_requests_require_identity
+        run: cargo test --locked --release -p pebrel --bin pebrel -- mobile_pdf mobile_ssh_preview accepted_sftp_can_reopen_on_the_original_pane_transport shared_tab_requests_require_identity
       - name: Package portable desktop
         run: |
           ./scripts/package-release.ps1 -Version 2.7.2 -PackageBrand Pebrel -OutputDirectory dist -TargetDirectory target -Force

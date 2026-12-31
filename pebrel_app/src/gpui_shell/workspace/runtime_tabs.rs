@@ -105,7 +105,7 @@ impl NebulaWorkspace {
                 let id = self.tab_meta[self.active].runtime_id.0.clone();
                 self.runtime_result(json!({"window_id": window_id, "tab_id": id}), window, cx)
             },
-            Request::Read { .. } => Err(ApiError::new(
+            Request::Read { .. } | Request::Pdf { .. } => Err(ApiError::new(
                 "runtime_unavailable",
                 "file reads require the background dispatcher",
             )),
@@ -193,6 +193,7 @@ impl NebulaWorkspace {
 enum ReaderSource {
     Text(Rope, u64),
     Image(PathBuf),
+    Pdf(PathBuf),
     RemoteImage(Arc<[u8]>, u64),
 }
 
@@ -201,19 +202,31 @@ pub(super) fn dispatch_read(
     workspace: &WeakEntity<NebulaWorkspace>,
     cx: &App,
 ) -> bool {
-    let RuntimeCommand::Tab {
-        window_id,
-        request: Request::Read { tab_id, offset, limit, revision },
-    } = &dispatch.command
-    else {
+    let RuntimeCommand::Tab { window_id, request } = &dispatch.command else {
         return false;
     };
-    let source = workspace
-        .upgrade()
-        .ok_or_else(|| ApiError::new("target_not_found", "the workspace was closed"))
-        .and_then(|workspace| workspace.read(cx).reader_source(*window_id, tab_id, cx));
-    let (dispatch, window_id, tab_id, offset, limit, revision) =
-        (dispatch.clone(), *window_id, tab_id.clone(), *offset, *limit, revision.clone());
+    let owner = workspace.upgrade()
+        .ok_or_else(|| ApiError::new("target_not_found", "the workspace was closed"));
+    let (source, tab_id, offset, limit, revision) = match request {
+        Request::Read { tab_id, offset, limit, revision } => (
+            owner.and_then(|w| w.read(cx).reader_source(*window_id, tab_id, cx)),
+            tab_id.clone(), *offset, *limit, revision.clone(),
+        ),
+        Request::Pdf { path, chunk } => {
+            let source = owner.and_then(|w| {
+                let workspace = w.read(cx);
+                workspace.runtime_window_requested(Some(*window_id))?;
+                let index = workspace.runtime_tab_index(&chunk.tab_id)?;
+                if !matches!(&workspace.tabs[index], WorkspaceTab::Terminal { .. }) {
+                    return Err(ApiError::new("target_not_found", "source terminal closed"));
+                }
+                Ok(ReaderSource::Pdf(path.clone()))
+            });
+            (source, chunk.tab_id.clone(), chunk.offset, tabs::MAX_CHUNK_BYTES, chunk.revision.clone())
+        },
+        _ => return false,
+    };
+    let (dispatch, window_id) = (dispatch.clone(), *window_id);
     cx.background_executor()
         .spawn(async move {
             let result = source
@@ -235,6 +248,7 @@ fn read_chunk(
     limit: usize,
     expected: Option<&str>,
 ) -> Result<Value, ApiError> {
+    let pdf = matches!(&source, ReaderSource::Pdf(_));
     let (bytes, total, revision, kind) = match source {
         ReaderSource::Text(text, revision) => {
             let revision = format!("text:{revision}");
@@ -250,7 +264,7 @@ fn read_chunk(
                 .ok_or_else(|| ApiError::invalid_params("offset is not a UTF-8 boundary"))?;
             (part.to_string().into_bytes(), total, revision, "text")
         },
-        ReaderSource::Image(path) => {
+        ReaderSource::Image(path) | ReaderSource::Pdf(path) => {
             let mut file = File::open(path).map_err(file_error)?;
             let before = file.metadata().map_err(file_error)?;
             if !before.is_file() {
@@ -259,6 +273,12 @@ fn read_chunk(
             let total = usize::try_from(before.len())
                 .map_err(|_| ApiError::new("file_too_large", "image exceeds the reader budget"))?;
             check_size(total, offset)?;
+            if pdf {
+                let mut header = [0; 5];
+                if file.read_exact(&mut header).is_err() || &header != b"%PDF-" {
+                    return Err(ApiError::new("unsupported_file", "invalid PDF header"));
+                }
+            }
             let revision = image_revision(&before)?;
             check_revision(expected, &revision)?;
             file.seek(SeekFrom::Start(offset as u64)).map_err(file_error)?;
@@ -268,7 +288,7 @@ fn read_chunk(
                 Some(&revision),
                 &image_revision(&file.metadata().map_err(file_error)?)?,
             )?;
-            (bytes, total, revision, "image")
+            (bytes, total, revision, if pdf { "pdf" } else { "image" })
         },
         ReaderSource::RemoteImage(bytes, revision) => {
             let total = bytes.len();
@@ -346,6 +366,20 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.code, "file_changed");
         assert!(read_chunk(ReaderSource::Text(Rope::from(original), 9), 2, 4, None).is_err());
+    }
+
+    #[test]
+    fn mobile_pdf_checks_type_before_reading_any_chunk() {
+        use std::io::Write as _;
+        let mut file = tempfile::NamedTempFile::new().unwrap();
+        file.write_all(b"not a pdf").unwrap();
+        assert!(read_chunk(ReaderSource::Pdf(file.path().into()), 0, 4, None).is_err());
+        let mut pdf = tempfile::NamedTempFile::new().unwrap();
+        pdf.write_all(b"%PDF-1.7").unwrap();
+        let part = read_chunk(ReaderSource::Pdf(pdf.path().into()), 0, 4, None).unwrap();
+        assert_eq!(part["kind"], "pdf");
+        let last = read_chunk(ReaderSource::Pdf(pdf.path().into()), 4, 4, part["revision"].as_str()).unwrap();
+        assert_eq!(last["eof"], true);
     }
 
     #[test]

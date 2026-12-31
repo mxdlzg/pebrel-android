@@ -45,6 +45,7 @@ pub enum Request {
     Focus { tab_id: String },
     Close { tab_id: String },
     Open { path: PathBuf, ssh: Option<SshSource> },
+    Pdf { path: PathBuf, chunk: PdfChunk },
     Read { tab_id: String, offset: usize, limit: usize, revision: Option<String> },
 }
 
@@ -61,6 +62,15 @@ struct OpenParams {
     window_id: u64,
     path: PathBuf,
     ssh: Option<SshSource>,
+    pdf: Option<PdfChunk>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PdfChunk {
+    pub tab_id: String,
+    pub offset: usize,
+    pub revision: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -132,7 +142,22 @@ pub(super) fn parse(request: &ApiRequest) -> Result<RuntimeCommand, ApiError> {
                     "window_id and an absolute file path are required",
                 ));
             }
-            (params.window_id, Request::Open { path: params.path, ssh: params.ssh })
+            let operation = if let Some(chunk) = params.pdf {
+                validate_target(params.window_id, &chunk.tab_id)?;
+                if params.ssh.is_some()
+                    || !params.path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+                    || path.starts_with("//") || path.starts_with("\\\\")
+                    || chunk.offset > MAX_FILE_BYTES
+                    || (chunk.offset > 0 && chunk.revision.is_none())
+                    || chunk.revision.as_ref().is_some_and(|s| s.is_empty() || s.len() > 128)
+                {
+                    return Err(ApiError::invalid_params("invalid local PDF request"));
+                }
+                Request::Pdf { path: params.path, chunk }
+            } else {
+                Request::Open { path: params.path, ssh: params.ssh }
+            };
+            (params.window_id, operation)
         },
         "tab.read" => {
             let params: ReadParams = parse_params(&request.params)?;
