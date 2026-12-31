@@ -14,4 +14,6 @@
     <string name="paths_ssh_note">复用电脑上已连接的 SSH 窗格。tmux 中的相对路径请核对工作目录。</string>
     <string name="paths_ssh_error">请确认电脑已运行配套版本且内置 SSH 已连接，或改选手机 SFTP 会话。</string>
     <string name="paths_pending">文件尚未就绪，请核对路径、访问权限和电脑端 SFTP 状态。</string>
+    <string name="paths_pdf">电脑本机 PDF 在手机内预览，最大 16 MiB。</string>
+    <string name="paths_pdf_update">请安装配套桌面版后再预览本机 PDF。</string>
 </resources>

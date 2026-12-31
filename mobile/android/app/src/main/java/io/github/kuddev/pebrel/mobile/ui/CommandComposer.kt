@@ -252,6 +252,11 @@ fun CommandComposer(
                                     onClick = { toolsOpen = true },
                                 )
                                 DropdownMenu(toolsOpen, { toolsOpen = false }) {
+                                    val filesLabel = stringResource(R.string.paths_button)
+                                    if (onKey != null && filesLabel in extraShortcuts) DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.paths_title)) },
+                                        onClick = { toolsOpen = false; onKey(filesLabel) },
+                                    )
                                     onAttach?.let { attach ->
                                         DropdownMenuItem(
                                             text = { Text(stringResource(R.string.composer_attach)) },

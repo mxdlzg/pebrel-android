@@ -98,6 +98,17 @@ private fun FilePickerDialog(state: PathPicker, repository: SessionRepository, d
     var failure by remember { mutableStateOf<String?>(null) }
     var menu by remember { mutableStateOf(false) }
     var file by remember { mutableStateOf<DesktopTab?>(null) }
+    var pdf by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
+    LaunchedEffect(state) {
+        if (desktop != null && pane != null && desktop.status == "ready") {
+            try {
+                val tail = repository.desktopTabs(desktop.id).recentOutput(pane)
+                val paths = withContext(Dispatchers.Default) { TerminalPaths.scan(tail) }
+                state.recent = (state.recent.take(1) + paths + state.recent).distinct().take(40)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { /* Older hosts still have the on-screen list. */ }
+        }
+    }
     var entry by remember { mutableStateOf<SftpEntry?>(null) }
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
@@ -106,13 +117,17 @@ private fun FilePickerDialog(state: PathPicker, repository: SessionRepository, d
     val clipboard = rememberReaderClipboard(stringResource(R.string.paths_title)) { failure = "clipboard_failed" }
     fun close() { state.visible = false }
     fun back() {
-        if (file != null || entry != null) { file = null; entry = null } else close()
+        if (pdf != null) pdf = null
+        else if (file != null || entry != null) { file = null; entry = null } else close()
     }
     Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             val tab = file
             val remoteEntry = entry
-            if (tab != null && desktop != null) {
+            val document = pdf
+            if (document != null) {
+                TerminalPdf(document.first, document.second, ::back)
+            } else if (tab != null && desktop != null) {
                 val current = desktop.tabs.find { it.key == tab.key } ?: tab
                 if (current.readable) DesktopFileScreen(desktop, current, repository, ::back, ::back, { file = it })
                 else LaunchedEffect(tab) { file = null; failure = "unsupported_file" }
@@ -179,10 +194,13 @@ private fun FilePickerDialog(state: PathPicker, repository: SessionRepository, d
                                 label = { Text(stringResource(R.string.paths_dir)) })
                         }
                         if (absolute != null && absolute != path) Text(absolute, style = MaterialTheme.typography.bodySmall)
-                        if (viaDesktop) Text(stringResource(if (desktop?.allowInput == true) R.string.paths_notice
+                        if (viaDesktop) Text(stringResource(if (desktop?.allowInput == true) {
+                            if (pc && path.endsWith(".pdf", true)) R.string.paths_pdf else R.string.paths_notice
+                        }
                             else R.string.composer_pc_read_only_short), style = MaterialTheme.typography.bodySmall)
                         if (path.isNotBlank() && absolute == null) Text(stringResource(R.string.paths_absolute))
                         failure?.let { Text(when {
+                            pc && path.endsWith(".pdf", true) && it == "invalid_params" -> stringResource(R.string.paths_pdf_update)
                             bound != null && it in setOf("invalid_params", "method_not_found", "ssh_not_ready") ->
                                 stringResource(R.string.paths_ssh_error)
                             viaDesktop -> tabFailureText(it)
@@ -217,7 +235,13 @@ private fun FilePickerDialog(state: PathPicker, repository: SessionRepository, d
                         scope.launch {
                             try {
                                 if (viaDesktop && desktop != null && pane != null) {
-                                    file = repository.desktopTabs(desktop.id).openFile(ssh?.window ?: pane.window, target, ssh)
+                                    val client = repository.desktopTabs(desktop.id)
+                                    if (pc && target.endsWith(".pdf", ignoreCase = true)) {
+                                        val owner = desktop.tabs.first { it.window == pane.window && it.id == pane.tabId }
+                                        pdf = target.substringAfterLast('/').substringAfterLast('\\') to client.read(owner, target).bytes
+                                    } else {
+                                        file = client.openFile(ssh?.window ?: pane.window, target, ssh)
+                                    }
                                 } else if (remote != null) {
                                     val result = checkNotNull(remote.files).stat(target)
                                     if (result.directory) failure = "SFTP_FILE_TYPE" else entry = result

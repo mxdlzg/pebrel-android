@@ -14,4 +14,6 @@
     <string name="paths_ssh_note">Uses the existing SSH pane on your computer. Check the working directory for relative tmux paths.</string>
     <string name="paths_ssh_error">Check the desktop SSH connection and install the matching desktop build, or select a phone SFTP session.</string>
     <string name="paths_pending">File not ready. Check the path, access permissions and SFTP availability on the computer.</string>
+    <string name="paths_pdf">Local PDF preview on the phone · up to 16 MiB</string>
+    <string name="paths_pdf_update">Install the matching desktop build to preview local PDFs.</string>
 </resources>

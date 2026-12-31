@@ -55,18 +55,34 @@ class DesktopTabs internal constructor(
         return opened
     }
 
-    suspend fun read(tab: DesktopTab, onProgress: (Int, Int) -> Unit = { _, _ -> }): DesktopFileContent = withContext(Dispatchers.IO) {
+    suspend fun recentOutput(pane: DesktopPane): String {
+        checkAvailable(false)
+        val params = JSONObject().put("window_id", pane.window).put("pane_id", pane.id).put("lines", 200)
+        val result = request("pane.read", params)
+        checkAvailable(false)
+        check(result.getLong("pane_id") == pane.id && result.getLong("window_id") == pane.window)
+        return result.optString("text")
+    }
+
+    suspend fun read(tab: DesktopTab, pdfPath: String? = null, onProgress: (Int, Int) -> Unit = { _, _ -> }): DesktopFileContent = withContext(Dispatchers.IO) {
         val output = ByteArrayOutputStream()
         var revision: String? = null
         var total: Int? = null
         var kind: String? = null
         while (true) {
             currentCoroutineContext().ensureActive()
-            checkAvailable(false, tab)
-            val params = target(tab).put("offset", output.size()).put("limit", 65536)
-            revision?.let { params.put("revision", it) }
-            val result = request("tab.read", params)
-            checkAvailable(false, tab)
+            checkAvailable(pdfPath != null, tab)
+            val result = if (pdfPath != null) {
+                val chunk = JSONObject().put("tab_id", tab.id).put("offset", output.size())
+                revision?.let { chunk.put("revision", it) }
+                request("tab.open", JSONObject().put("window_id", tab.window).put("path", pdfPath).put("pdf", chunk))
+            } else {
+                val params = target(tab).put("offset", output.size()).put("limit", 65536)
+                revision?.let { params.put("revision", it) }
+                request("tab.read", params)
+            }
+            checkAvailable(pdfPath != null, tab)
+            if (pdfPath != null) check(result.getString("kind") == "pdf")
             val nextRevision = result.getString("revision")
             val nextTotal = result.getInt("total_bytes")
             val nextKind = result.getString("kind")
