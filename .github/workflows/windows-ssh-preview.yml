@@ -1,10 +1,12 @@
 name: Windows SSH preview
 on:
   push:
-    branches: [mxdlzg/android-tmux]
+    branches: [mxdlzg/windows-display-idle]
     paths:
       - 'pebrel_app/**'
       - 'Cargo.lock'
+      - 'scripts/gpui-display-idle.patch'
+      - 'scripts/prepare-gpui-display.py'
       - 'scripts/installer.iss'
       - 'scripts/build-installer.ps1'
       - '.github/workflows/windows-ssh-preview.yml'
@@ -36,10 +38,16 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           cache-on-failure: true
+      - name: Apply the pinned display-idle patch and test the frame policy
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python scripts/prepare-gpui-display.py
       - name: Prepare pinned console runtime
         run: ./scripts/prepare-windows-runtime.ps1 -Destination assets/windows/conhost
       - name: Build the Windows desktop, CLI and hooks
         run: ./scripts/build-windows-product.ps1 -Configuration release -TargetDirectory target
+      - name: Check the display switch is embedded in the desktop executable
+        run: python -c "from pathlib import Path; assert b'PEBREL_LEGACY_VSYNC' in Path('target/release/pebrel.exe').read_bytes()"
       - name: Verify file request boundaries and SFTP channel lifetime
         run: cargo test --locked --release -p pebrel --bin pebrel -- mobile_pdf mobile_ssh_preview accepted_sftp_can_reopen_on_the_original_pane_transport shared_tab_requests_require_identity
       - name: Package portable desktop
@@ -57,7 +65,7 @@ jobs:
           ./scripts/build-installer.ps1 -PackageBrand Pebrel -OutputDirectory dist -TargetDirectory target -Force
           $installer = Get-Item dist/*-setup.exe
           if (@($installer).Count -ne 1) { throw 'Expected one Windows installer' }
-          $file = Rename-Item -LiteralPath $installer.FullName -NewName ($installer.Name.Replace('-windows-', '-mxdlzg-windows-')) -PassThru
+          $file = Rename-Item -LiteralPath $installer.FullName -NewName ($installer.Name.Replace('-windows-', '-mxdlzg-display-idle-windows-')) -PassThru
           $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
           "$hash  $($file.Name)" | Set-Content dist/SHA256SUMS -Encoding ascii
           Write-Host "Installer SHA256 $hash"
@@ -82,7 +90,7 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: Pebrel-SSH-Windows-x64-Setup
+          name: Pebrel-Display-Idle-Setup
           path: |
             dist/*-setup.exe
             dist/SHA256SUMS

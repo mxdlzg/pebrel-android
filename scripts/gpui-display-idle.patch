@@ -1,0 +1,179 @@
+--- a/crates/gpui_windows/src/platform.rs
++++ b/crates/gpui_windows/src/platform.rs
+@@ -30,6 +30,17 @@
+ use crate::*;
+ use gpui::*;
+
++#[path = "display_idle.rs"]
++mod display_idle;
++
++const SESSION_DISPLAY: windows::core::GUID =
++    windows::core::GUID::from_u128(0x2b84c20e_ad23_4ddf_93db_05ffbd7efca5);
++
++fn drawable_window(hwnd: HWND) -> bool {
++    // SAFETY: these read-only queries return false for a destroyed window.
++    unsafe { IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() }
++}
++
+ pub struct WindowsPlatform {
+     inner: Rc<WindowsPlatformInner>,
+     raw_window_handles: Arc<RwLock<SmallVec<[SafeHwnd; 4]>>>,
+@@ -46,6 +57,7 @@
+     invalidate_devices: Arc<AtomicBool>,
+     handle: HWND,
+     suspend_resume_notification: RefCell<Option<HPOWERNOTIFY>>,
++    display_notification: Option<HPOWERNOTIFY>,
+     disable_direct_composition: bool,
+     has_package_identity: bool,
+     app_identity: RefCell<Option<(String, String)>>,
+@@ -53,6 +65,7 @@
+ }
+
+ struct WindowsPlatformInner {
++    display_off: Arc<AtomicBool>,
+     state: WindowsPlatformState,
+     raw_window_handles: std::sync::Weak<RwLock<SmallVec<[SafeHwnd; 4]>>>,
+     // The below members will never change throughout the entire lifecycle of the app.
+@@ -172,6 +185,13 @@
+             .take()
+             .context("CreateWindowExW did not run correctly")?;
+         let handle = result?;
++        // Register on the existing message window, independently of suspend/resume.
++        // SAFETY: the platform owns this HWND through Drop and the GUID is constant.
++        let display_notification = unsafe {
++            RegisterPowerSettingNotification(
++                HANDLE(handle.0), &SESSION_DISPLAY, DEVICE_NOTIFY_WINDOW_HANDLE,
++            ).log_err()
++        };
+
+         let disable_direct_composition = std::env::var(DISABLE_DIRECT_COMPOSITION)
+             .is_ok_and(|value| value == "true" || value == "1");
+@@ -203,6 +223,7 @@
+             text_system,
+             direct_write_text_system,
+             suspend_resume_notification: RefCell::new(None),
++            display_notification,
+             disable_direct_composition,
+             has_package_identity: has_package_identity(),
+             drop_target_helper,
+@@ -321,12 +342,29 @@
+         let all_windows = Arc::downgrade(&self.raw_window_handles);
+         let text_system = Arc::downgrade(direct_write_text_system);
+         let invalidate_devices = self.invalidate_devices.clone();
++        let display_off = self.inner.display_off.clone();
++        // A/B switch for the private Windows build. Read once, outside the hot loop.
++        let throttle = std::env::var_os("PEBREL_LEGACY_VSYNC").as_deref() != Some(OsStr::new("1"));
+
+         std::thread::Builder::new()
+             .name("VSyncProvider".to_owned())
+             .spawn(move || {
+                 let vsync_provider = VSyncProvider::new();
+                 loop {
++                    if throttle {
++                        let Some(handles) = all_windows.upgrade() else { break };
++                        let idle = display_idle::should_pause(
++                            display_off.load(Ordering::Acquire),
++                            || handles.read().iter().any(|h| drawable_window(h.as_raw())),
++                        );
++                        if idle {
++                            // Never retain the HWND lock across sleep. Message dispatch,
++                            // the terminal engine and the network executors stay live.
++                            drop(handles);
++                            std::thread::sleep(std::time::Duration::from_millis(125));
++                            continue;
++                        }
++                    }
+                     vsync_provider.wait_for_vsync();
+                     if check_device_lost(&directx_device.device)
+                         || invalidate_devices.fetch_and(false, Ordering::Acquire)
+@@ -346,6 +384,10 @@
+                     };
+                     for hwnd in all_windows.read().iter() {
+                         unsafe {
++                            if throttle && (display_off.load(Ordering::Acquire)
++                                || !drawable_window(hwnd.as_raw())) {
++                                continue;
++                            }
+                             let _ = RedrawWindow(Some(hwnd.as_raw()), None, None, RDW_INVALIDATE);
+                         }
+                     }
+@@ -914,6 +956,7 @@
+         Ok(Rc::new(Self {
+             state,
+             raw_window_handles: context.raw_window_handles.clone(),
++            display_off: Arc::new(AtomicBool::new(false)),
+             dispatcher: context
+                 .dispatcher
+                 .as_ref()
+@@ -953,7 +996,7 @@
+             | WM_GPUI_DOCK_MENU_ACTION
+             | WM_GPUI_KEYBOARD_LAYOUT_CHANGED
+             | WM_GPUI_GPU_DEVICE_LOST => self.handle_gpui_events(msg, wparam, lparam),
+-            WM_POWERBROADCAST => self.handle_power_broadcast(wparam),
++            WM_POWERBROADCAST => self.handle_power_broadcast(wparam, lparam),
+             _ => None,
+         };
+         if let Some(result) = handled {
+@@ -1090,8 +1133,21 @@
+         Some(0)
+     }
+
+-    fn handle_power_broadcast(&self, wparam: WPARAM) -> Option<isize> {
++    fn handle_power_broadcast(&self, wparam: WPARAM, lparam: LPARAM) -> Option<isize> {
++        const POWER_SETTING_CHANGE: u32 = 0x8013; // PBT_POWERSETTINGCHANGE
++        if wparam.0 as u32 == POWER_SETTING_CHANGE && lparam.0 != 0 {
++            // SAFETY: for PBT_POWERSETTINGCHANGE Windows supplies a POWERBROADCAST_SETTING
++            // valid for this message. The session display payload is a DWORD.
++            let header = lparam.0 as *const POWERBROADCAST_SETTING;
++            unsafe {
++                if (*header).PowerSetting == SESSION_DISPLAY && (*header).DataLength == 4 {
++                    let state = std::ptr::addr_of!((*header).Data).cast::<u32>().read_unaligned();
++                    self.display_off.store(display_idle::off(state), Ordering::Release);
++                }
++            }
++        }
+         if wparam.0 as u32 == PBT_APMRESUMEAUTOMATIC {
++            self.display_off.store(false, Ordering::Release);
+             self.with_callback(|callbacks| &callbacks.system_wake, |callback| callback());
+         }
+         Some(1)
+@@ -1113,6 +1169,9 @@
+             if let Some(notification) = self.suspend_resume_notification.borrow_mut().take() {
+                 // SAFETY: notification was returned by RegisterSuspendResumeNotification.
+                 UnregisterSuspendResumeNotification(notification).log_err();
++            }
++            if let Some(notification) = self.display_notification.take() {
++                UnregisterPowerSettingNotification(notification).log_err();
+             }
+             DestroyWindow(self.handle)
+                 .context("Destroying platform window")
+--- /dev/null
++++ b/crates/gpui_windows/src/display_idle.rs
+@@ -0,0 +1,27 @@
++// Session display power values: 0 = off, 1 = on, 2 = dimmed.
++// Fail open on unknown values so the UI cannot be stranded by a driver.
++pub(super) fn off(value: u32) -> bool {
++    value == 0
++}
++
++pub(super) fn should_pause(display_off: bool, visible: impl FnOnce() -> bool) -> bool {
++    display_off || !visible()
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn sleeping_display_does_not_even_query_windows() {
++        assert!(should_pause(off(0), || panic!("unexpected window query")));
++    }
++
++    #[test]
++    fn restore_dim_and_multi_window() {
++        for state in [1, 2, 99] {
++            assert!(should_pause(off(state), || false));
++            assert!(!should_pause(off(state), || [false, true].into_iter().any(|v| v)));
++        }
++    }
++}
